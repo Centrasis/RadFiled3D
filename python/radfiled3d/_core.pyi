@@ -557,7 +557,7 @@ class VMFMixtureVoxel(Voxel):
     def merge(a: "VMFMixtureVoxel", weight_a: float, b: "VMFMixtureVoxel", weight_b: float, out: "VMFMixtureVoxel") -> None:
         """
         Writes the mixture a * weight_a + b * weight_b (renormalized) into out, reduced to out.get_lobes() lobes by
-        moment-preserving merging of the lobes with the smallest angle between their means. out may be a or b.
+        moment-preserving merging of the pair of lobes with the lowest Runnalls cost (w1 KL(l1 || m) + w2 KL(l2 || m)). out may be a or b.
         """
         ...
 

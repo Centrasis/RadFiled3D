@@ -451,3 +451,118 @@ def test_radfield3d_dataset():
         assert isinstance(elem, TrainingInputData), "Dataset element is not of type TrainingInputData."
         assert len(elem.input.beam_shape_parameters.shape) == 1, "Beam shape parameters length does not match expected value."
         assert elem.input.beam_shape_parameters[0] == 30.0, "Beam shape parameter does not match expected value."
+
+
+def _vmf_dataset(tmp_path, lobes=3, n_files=2, voxelwise=False):
+    """Two small fields that carry a vmf_lobes layer next to the usual ground truth."""
+    from radfiled3d import CartesianRadiationField, DType, FieldShape
+    from radfiled3d.glm import vec3
+    from radfiled3d.store import FieldStore, StoreVersion
+    from radfiled3d.metadata.v1 import Metadata
+    from radfiled3d.pytorch.datasets.radfield3d import RadField3DDataset, RadField3DVoxelwiseDataset
+    import numpy as np
+
+    spectrum = np.zeros((16, 2), dtype=np.float32)
+    spectrum[:, 0] = np.arange(16, dtype=np.float32) * 10.0
+    spectrum[:, 1] = 1.0 / 16.0
+
+    files = []
+    for f in range(n_files):
+        md = Metadata.default()
+        md.simulation.tube.max_energy_eV = 1500.0
+        md.simulation.tube.spectrum = spectrum
+        md.simulation.tube.field_shape = FieldShape.CONE
+        md.simulation.tube.opening_angle_deg = 30.0
+
+        field = CartesianRadiationField(vec3(1, 1, 1), vec3(0.25, 0.25, 0.25))
+        for ch_name in ("scatter_field", "direct_beam"):
+            field.add_channel(ch_name)
+            ch = field.get_channel(ch_name)
+            ch.add_layer("flux", "unit1", DType.FLOAT32)
+            ch.add_layer("error", "unit1", DType.FLOAT32)
+            ch.add_histogram_layer("spectrum", 8, 0.1, "unit1")
+            ch.add_vmf_layer("vmf_lobes", lobes, "unit1")
+        # mark every lobe so the flattening order is observable
+        v = field.get_channel("scatter_field").get_layer_as_ndarray("vmf_lobes", copy=False)
+        v[...] = np.arange(lobes * 5, dtype=np.float32).reshape(lobes, 5)
+
+        p = tmp_path / f"vmf{f}.rf3"
+        FieldStore.store(field, md, str(p), StoreVersion.V1)
+        files.append(str(p))
+
+    cls = RadField3DVoxelwiseDataset if voxelwise else RadField3DDataset
+    return cls(file_paths=files)
+
+
+def test_vmf_lobes_loaded_as_ground_truth(tmp_path):
+    """vmf_lobes arrives as a (lobes*5, x, y, z) tensor, identical on both loading paths."""
+    if not TORCH_INSTALLED:
+        return
+    import torch
+
+    ds = _vmf_dataset(tmp_path, lobes=3)
+    assert ds.has_vmf is True
+    assert ds.ground_truth_layers == ["spectrum", "flux", "error", "vmf_lobes"]
+
+    gt = ds[0].ground_truth
+    for channel in (gt.scatter_field, gt.direct_beam):
+        assert channel.vmf_lobes is not None
+        assert channel.vmf_lobes.shape == (15, 4, 4, 4)
+
+    # (lobes, 5) is recoverable by reshape, and the five values per lobe stay together
+    lobes = gt.scatter_field.vmf_lobes.reshape(3, 5, 4, 4, 4)
+    expected = torch.arange(15, dtype=torch.float32).reshape(3, 5)
+    assert torch.equal(lobes[:, :, 0, 0, 0], expected)
+
+    # accessor path (access_field_arrays) and helper path (get_layer_as_ndarray) agree
+    via_helper = ds.transform2training_input(ds._get_field(0), ds._get_metadata(0))
+    assert torch.equal(via_helper.ground_truth.scatter_field.vmf_lobes, gt.scatter_field.vmf_lobes)
+
+
+def test_fields_without_vmf_stay_unchanged(tmp_path):
+    """A field with no vmf_lobes layer must load exactly as before, with vmf_lobes None."""
+    if not TORCH_INSTALLED:
+        return
+    ds = _vmf_dataset(tmp_path, lobes=3)
+    ds._has_vmf = False  # simulate a dataset written before vMF support
+    gt = ds[0].ground_truth
+    assert ds.ground_truth_layers == ["spectrum", "flux", "error"]
+    assert gt.scatter_field.vmf_lobes is None
+    assert gt.direct_beam.vmf_lobes is None
+    assert gt.scatter_field.spectrum.shape == (8, 4, 4, 4)
+
+
+def test_vmf_lobes_in_voxelwise_batches(tmp_path):
+    """The voxel-wise batch path returns vmf_lobes per voxel, cached and uncached."""
+    if not TORCH_INSTALLED:
+        return
+    import torch
+
+    ds = _vmf_dataset(tmp_path, lobes=3, voxelwise=True)
+    indices = [0, 5, 17, 40]
+
+    uncached = ds.__getitems__(indices)
+    assert uncached.ground_truth.scatter_field.vmf_lobes.shape == (len(indices), 15)
+
+    ds.prefetch_data()
+    assert ds.cached_fields.scatter_field.vmf_lobes is not None
+    cached = ds.__getitems__(indices)
+    assert cached.ground_truth.scatter_field.vmf_lobes.shape == (len(indices), 15)
+    assert torch.equal(cached.ground_truth.scatter_field.vmf_lobes,
+                       uncached.ground_truth.scatter_field.vmf_lobes)
+
+
+def test_cached_getitems_handles_any_batch_size(tmp_path):
+    """Regression: load_voxel_training_data_from_cache indexed xyz_idx[0..2], which picks the
+    first three *rows* of a batched (n, 3) coordinate tensor. That broadcasts only when the batch
+    size is exactly 3 and raised IndexError for every other size -- i.e. the prefetched training
+    path was broken for all realistic batch sizes."""
+    if not TORCH_INSTALLED:
+        return
+    ds = _vmf_dataset(tmp_path, lobes=2, voxelwise=True)
+    ds.prefetch_data()
+    for n in (1, 2, 3, 4, 7, 16):
+        batch = ds.__getitems__(list(range(n)))
+        assert batch.ground_truth.scatter_field.flux.shape[0] == n
+        assert batch.ground_truth.scatter_field.vmf_lobes.shape == (n, 10)
+        assert batch.input.position.shape == (n, 3)

@@ -227,7 +227,7 @@ void radfiled3d::storage::v1::FileParser::initialize(std::istream& buffer)
 	}
 
 	this->channels_layers_offsets.clear();
-	buffer.seekg(this->getFieldDataOffset(), std::ios::beg);
+	buffer.seekg(this->getFieldDataOffsetFor(buffer), std::ios::beg);
 
 	this->serializer = std::make_unique<BinaryFieldBlockHandler>();
 
@@ -242,7 +242,7 @@ void radfiled3d::storage::v1::FileParser::initialize(std::istream& buffer)
 
 		if (std::string(channel_header.name).empty()) {
 			channel_pos += sizeof(filed_types::v1::ChannelHeader);
-			buffer.seekg(this->getFieldDataOffset() + channel_pos, std::ios::beg);
+			buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_pos, std::ios::beg);
 			continue;
 		}
 
@@ -252,7 +252,7 @@ void radfiled3d::storage::v1::FileParser::initialize(std::istream& buffer)
 		size_t layer_pos = 0;
 		while (layer_pos + sizeof(filed_types::v1::VoxelGridLayerHeader) < channel_header.channel_bytes) {
 			filed_types::v1::VoxelGridLayerHeader layer_header;
-			buffer.seekg(this->getFieldDataOffset() + sizeof(filed_types::v1::ChannelHeader) + layer_pos + channel_pos, std::ios::beg);
+			buffer.seekg(this->getFieldDataOffsetFor(buffer) + sizeof(filed_types::v1::ChannelHeader) + layer_pos + channel_pos, std::ios::beg);
 			buffer.read((char*)&layer_header, sizeof(filed_types::v1::VoxelGridLayerHeader));
 
 			const size_t layer_size = sizeof(filed_types::v1::VoxelGridLayerHeader) + this->voxel_count * layer_header.bytes_per_element + layer_header.header_block_size;
@@ -270,7 +270,7 @@ void radfiled3d::storage::v1::FileParser::initialize(std::istream& buffer)
 		}
 		this->channels_layers_offsets[channel_header.name] = accessor_types::ChannelStructure(channel_block, layers_blocks);
 		channel_pos += channel_header.channel_bytes + sizeof(filed_types::v1::ChannelHeader);
-		buffer.seekg(this->getFieldDataOffset() + channel_pos, std::ios::beg);
+		buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_pos, std::ios::beg);
 	}
 	// The loop terminates by reading at EOF, which sets failbit alongside eofbit. seekg cannot
 	// recover a failed stream, so any later access* call reusing this stream would silently read
@@ -320,7 +320,7 @@ IVoxel* radfiled3d::storage::v1::FileParser::createVoxelFromBuffer(char* data_bu
 #endif
 		break;
 	case typing::DType::Char:
-		voxel = new OwningScalarVoxel<char>((char*)data_buffer);
+		voxel = new OwningScalarVoxel<int8_t>((int8_t*)data_buffer);
 		break;
 	case typing::DType::Byte:
 		voxel = new OwningScalarVoxel<uint8_t>((uint8_t*)data_buffer);
@@ -393,7 +393,7 @@ IVoxel* radfiled3d::storage::v1::FileParser::accessVoxelRawFlat(std::istream& bu
 		throw RadiationFieldStoreException("Voxel index out of bounds");
 
 	// Add layer_block.get_voxel_header_data_size() to read position as the creation of the voxel does not revist the header data
-	buffer.seekg(this->getFieldDataOffset() + channel_block.offset + layer_block.offset + layer_block.get_voxel_header_data_size() + sizeof(filed_types::v1::VoxelGridLayerHeader) + sizeof(filed_types::v1::ChannelHeader) + voxel_idx * layer_block.elements_per_voxel * element_size, std::ios::beg);
+	buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_block.offset + layer_block.offset + layer_block.get_voxel_header_data_size() + sizeof(filed_types::v1::VoxelGridLayerHeader) + sizeof(filed_types::v1::ChannelHeader) + voxel_idx * layer_block.elements_per_voxel * element_size, std::ios::beg);
 	std::vector<char> data_buffer(layer_block.elements_per_voxel * element_size);
 	buffer.read(data_buffer.data(), data_buffer.size());
 
@@ -419,7 +419,7 @@ std::vector<IVoxel*> radfiled3d::storage::v1::FileParser::accessVoxelsRawFlat(st
 	const size_t element_size = typing::Helper::get_bytes_of_dtype(layer_block.dtype);
 	const size_t voxel_bytes = layer_block.elements_per_voxel * element_size;
 	// Add layer_block.get_voxel_header_data_size() to read position as the creation of the voxel does not revist the header data
-	const size_t base_offset = this->getFieldDataOffset() + channel_block.offset + layer_block.offset + layer_block.get_voxel_header_data_size() + sizeof(filed_types::v1::VoxelGridLayerHeader) + sizeof(filed_types::v1::ChannelHeader);
+	const size_t base_offset = this->getFieldDataOffsetFor(buffer) + channel_block.offset + layer_block.offset + layer_block.get_voxel_header_data_size() + sizeof(filed_types::v1::VoxelGridLayerHeader) + sizeof(filed_types::v1::ChannelHeader);
 	const char* voxel_header_data = (layer_block.get_voxel_header_data_size() > 0) ? layer_block.get_voxel_header_data() : nullptr;
 
 	std::vector<char> data_buffer(voxel_bytes);
@@ -434,6 +434,17 @@ std::vector<IVoxel*> radfiled3d::storage::v1::FileParser::accessVoxelsRawFlat(st
 	}
 
 	return voxels;
+}
+
+size_t radfiled3d::storage::FieldAccessor::getFieldDataOffsetFor(std::istream& buffer) const
+{
+	// Offsets inside the field data are relative; only the metadata block in front of it varies
+	// in length between files of one dataset (optional dynamic metadata keys are written only
+	// when set). Rebase on the size this stream actually has instead of the one the accessor
+	// was constructed from.
+	const size_t own_header = radfiled3d::storage::v1::MetadataAccessor().get_metadata_size(buffer)
+		+ sizeof(storage::filed_types::VersionHeader);
+	return this->getFieldDataOffset() - this->metadata_fileheader_size + own_header;
 }
 
 size_t radfiled3d::storage::v1::CartesianFieldAccessor::getFieldDataOffset() const
@@ -506,7 +517,7 @@ std::shared_ptr<VoxelGridBuffer> radfiled3d::storage::v1::CartesianFieldAccessor
 
 	auto& channel_block = channel_block_itr->second.channel_block;
 
-	buffer.seekg(this->getFieldDataOffset() + channel_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
+	buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
 
 	auto grid_buffer = std::make_shared<VoxelGridBuffer>(this->field_dimensions, this->voxel_dimensions);
 	this->serializer->deserializeChannelFromStream(grid_buffer, buffer, channel_block.size);
@@ -527,7 +538,7 @@ std::shared_ptr<VoxelGrid> radfiled3d::storage::v1::CartesianFieldAccessor::acce
 	auto& channel_block = channel_block_itr->second.channel_block;
 	auto& layer_block = layer_block_itr->second;
 
-	buffer.seekg(this->getFieldDataOffset() + channel_block.offset + layer_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
+	buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_block.offset + layer_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
 
 	VoxelLayer* layer = this->serializer->deserializeLayerFromStream(buffer, layer_block.size);
 
@@ -544,7 +555,7 @@ std::map<std::string, std::shared_ptr<VoxelGrid>> radfiled3d::storage::v1::Carte
 			continue;
 		auto& channel_block = channel.second.channel_block;
 		auto& layer_block = layer_block_itr->second;
-		buffer.seekg(this->getFieldDataOffset() + channel_block.offset + layer_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
+		buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_block.offset + layer_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
 		std::unique_ptr<char[]> data_buffer(new char[layer_block.size]);
 		buffer.read(data_buffer.get(), layer_block.size);
 		VoxelLayer* layer = this->serializer->deserializeLayer(data_buffer.get(), layer_block.size);
@@ -639,7 +650,7 @@ std::shared_ptr<PolarSegments> radfiled3d::storage::v1::PolarFieldAccessor::acce
 	auto& channel_block = channel_block_itr->second.channel_block;
 	auto& layer_block = layer_block_itr->second;
 
-	buffer.seekg(this->getFieldDataOffset() + channel_block.offset + layer_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
+	buffer.seekg(this->getFieldDataOffsetFor(buffer) + channel_block.offset + layer_block.offset + sizeof(filed_types::v1::ChannelHeader), std::ios::beg);
 
 	PolarSegments* layer = (PolarSegments*)this->serializer->deserializeLayerFromStream(buffer, layer_block.size);
 

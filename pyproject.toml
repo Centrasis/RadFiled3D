@@ -8,7 +8,10 @@ dynamic = ["version"]
 description = "Storage and tooling for 3D radiation fields with C++ core and Python bindings."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { file = "LICENSE" }
+# PEP 639: the SPDX expression is the project licence; LICENSE additionally carries
+# the third-party texts (Apache-2.0 for NanoVDB et al.) and ships in .dist-info/licenses/.
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Felix Lehner", email = "felix.lehner@ptb.de" }]
 dependencies = [
     "numpy>=2.0",
@@ -23,9 +26,17 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Physics",
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
+
+# torch is NOT a hard requirement: it is only needed for the radfiled3d.pytorch
+# subpackage, and its CUDA builds pull in NVIDIA runtime packages under a
+# proprietary licence -- no place in the dependency chain of someone who only
+# wants to read .rf3 files.
+[project.optional-dependencies]
+pytorch = ["torch>=2.0"]
 
 [project.urls]
 Homepage = "https://pypi.org/project/RadFiled3D/"

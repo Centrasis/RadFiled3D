@@ -130,7 +130,7 @@ VoxelLayer* storage::v1::BinaryFieldBlockHandler::deserializeLayer(char* data, s
 		layer = VoxelLayer::ConstructFromBufferRaw<int>(std::string(layer_desc.unit), voxel_count, layer_desc.statistical_error, data + mem_pos, true);
 		break;
 	case typing::DType::Char:
-		layer = VoxelLayer::ConstructFromBufferRaw<char>(std::string(layer_desc.unit), voxel_count, layer_desc.statistical_error, data + mem_pos, true);
+		layer = VoxelLayer::ConstructFromBufferRaw<int8_t>(std::string(layer_desc.unit), voxel_count, layer_desc.statistical_error, data + mem_pos, true);
 		break;
 	case typing::DType::Byte:
 		layer = VoxelLayer::ConstructFromBufferRaw<uint8_t>(std::string(layer_desc.unit), voxel_count, layer_desc.statistical_error, data + mem_pos, true);
@@ -210,7 +210,7 @@ VoxelLayer* storage::v1::BinaryFieldBlockHandler::constructOwnedLayer(const file
 	case typing::DType::Int:
 		return VoxelLayer::ConstructWithOwnedDataBuffer<int>(unit, voxel_count, stat_err, (int*)owned_data);
 	case typing::DType::Char:
-		return VoxelLayer::ConstructWithOwnedDataBuffer<char>(unit, voxel_count, stat_err, (char*)owned_data);
+		return VoxelLayer::ConstructWithOwnedDataBuffer<int8_t>(unit, voxel_count, stat_err, (int8_t*)owned_data);
 	case typing::DType::Byte:
 		return VoxelLayer::ConstructWithOwnedDataBuffer<uint8_t>(unit, voxel_count, stat_err, (uint8_t*)owned_data);
 	case typing::DType::Vec2:

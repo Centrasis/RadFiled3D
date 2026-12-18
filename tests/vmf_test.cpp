@@ -257,6 +257,42 @@ namespace {
 		EXPECT_GE(single.get_kappa(0), 0.f);
 	}
 
+	TEST(VMFMixtureVoxelTest, MergeKeepsANarrowLobeApartFromAWideOneInTheSameDirection) {
+		// A narrow peak on a wide background along x, and two medium lobes 15 degrees apart: merging the pair with the
+		// smallest angle would blur the peak into the background (kappa 200 -> about 3); Runnalls' cost merges the two
+		// medium lobes instead, which changes the mixture far less.
+		const glm::vec3 x(1.f, 0.f, 0.f);
+		const glm::vec3 y(0.f, 1.f, 0.f);
+		const glm::vec3 y15 = glm::normalize(glm::vec3(std::sin(glm::radians(15.f)), std::cos(glm::radians(15.f)), 0.f));
+		OwningVMFMixtureVoxel<float> a(2);
+		OwningVMFMixtureVoxel<float> b(2);
+		a.set_lobe(0, 0.4f, x, 200.f);
+		a.set_lobe(1, 0.3f, x, 1.f);
+		b.set_lobe(0, 0.15f, y, 50.f);
+		b.set_lobe(1, 0.15f, y15, 50.f);
+
+		OwningVMFMixtureVoxel<float> out(3);
+		VMFMixtureVoxel<float>::merge(a, 0.7, b, 0.3, out);
+
+		int narrow = -1, wide = -1, merged = -1;
+		for (size_t k = 0; k < 3; k++) {
+			if (out.get_kappa(k) > 100.f) narrow = static_cast<int>(k);
+			else if (out.get_kappa(k) < 2.f) wide = static_cast<int>(k);
+			else merged = static_cast<int>(k);
+		}
+		ASSERT_GE(narrow, 0);
+		ASSERT_GE(wide, 0);
+		ASSERT_GE(merged, 0);
+		EXPECT_NEAR(out.get_weight(narrow), 0.4f, 1e-6f);
+		EXPECT_NEAR(out.get_kappa(narrow), 200.f, 1e-2f);
+		expect_vec_near(out.get_mean(narrow), x, 1e-6f);
+		EXPECT_NEAR(out.get_weight(wide), 0.3f, 1e-6f);
+		EXPECT_NEAR(out.get_weight(merged), 0.3f, 1e-6f);
+		expect_vec_near(out.get_mean(merged), glm::normalize(y + y15), 1e-5f);
+		EXPECT_GT(out.get_kappa(merged), 30.f);
+		EXPECT_LT(out.get_kappa(merged), 50.f);
+	}
+
 	TEST(VMFMixtureVoxelTest, MergeEmptyInputs) {
 		OwningVMFMixtureVoxel<float> empty(2);
 		OwningVMFMixtureVoxel<float> b(2);

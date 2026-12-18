@@ -242,7 +242,7 @@ VoxelBuffer& VoxelBuffer::operator+=(const VoxelBuffer& other)
 			add_layers_together<int>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Char:
-			add_layers_together<char>(this_layer_data, other_layer_data, this->voxel_count);
+			add_layers_together<int8_t>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Byte:
 			add_layers_together<uint8_t>(this_layer_data, other_layer_data, this->voxel_count);
@@ -336,7 +336,7 @@ VoxelBuffer& VoxelBuffer::operator*=(const VoxelBuffer& other) {
 			multiply_layers_together<int>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Char:
-			multiply_layers_together<char>(this_layer_data, other_layer_data, this->voxel_count);
+			multiply_layers_together<int8_t>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Byte:
 			multiply_layers_together<uint8_t>(this_layer_data, other_layer_data, this->voxel_count);
@@ -430,7 +430,7 @@ VoxelBuffer& VoxelBuffer::operator-=(const VoxelBuffer& other) {
 			subtract_layers_together<int>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Char:
-			subtract_layers_together<char>(this_layer_data, other_layer_data, this->voxel_count);
+			subtract_layers_together<int8_t>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Byte:
 			subtract_layers_together<uint8_t>(this_layer_data, other_layer_data, this->voxel_count);
@@ -524,7 +524,7 @@ VoxelBuffer& VoxelBuffer::operator/=(const VoxelBuffer& other) {
 			divide_layers_together<int>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Char:
-			divide_layers_together<char>(this_layer_data, other_layer_data, this->voxel_count);
+			divide_layers_together<int8_t>(this_layer_data, other_layer_data, this->voxel_count);
 			break;
 		case typing::DType::Byte:
 			divide_layers_together<uint8_t>(this_layer_data, other_layer_data, this->voxel_count);
@@ -611,7 +611,7 @@ VoxelBuffer& VoxelBuffer::operator+=(const float& scalar) {
 		case typing::DType::Char:
 			for (size_t i = 0; i < this->voxel_count; i++)
 			{
-				char* this_data = (char*)this_layer_data;
+				int8_t* this_data = (int8_t*)this_layer_data;
 				this_data[i] += scalar;
 			}
 			break;
@@ -718,7 +718,7 @@ VoxelBuffer& VoxelBuffer::operator-=(const float& scalar) {
 		case typing::DType::Char:
 			for (size_t i = 0; i < this->voxel_count; i++)
 			{
-				char* this_data = (char*)this_layer_data;
+				int8_t* this_data = (int8_t*)this_layer_data;
 				this_data[i] -= scalar;
 			}
 			break;
@@ -825,7 +825,7 @@ VoxelBuffer& VoxelBuffer::operator*=(const float& scalar) {
 		case typing::DType::Char:
 			for (size_t i = 0; i < this->voxel_count; i++)
 			{
-				char* this_data = (char*)this_layer_data;
+				int8_t* this_data = (int8_t*)this_layer_data;
 				this_data[i] *= scalar;
 			}
 			break;
@@ -932,7 +932,7 @@ VoxelBuffer& VoxelBuffer::operator/=(const float& scalar) {
 		case typing::DType::Char:
 			for (size_t i = 0; i < this->voxel_count; i++)
 			{
-				char* this_data = (char*)this_layer_data;
+				int8_t* this_data = (int8_t*)this_layer_data;
 				this_data[i] /= scalar;
 			}
 			break;

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <span>
 #include <numbers>
+#include <limits>
 #include <algorithm>
 
 
@@ -1055,6 +1056,37 @@ namespace radfiled3d {
 			return kappa;
 		}
 
+		/** log of the normalization of the density kappa / (2 pi (1 - exp(-2 kappa))) * exp(kappa (cos - 1)) */
+		static double log_normalization(double kappa) {
+			if (kappa < 1e-12)
+				return -std::log(4.0 * std::numbers::pi);
+			return std::log(kappa) - std::log(2.0 * std::numbers::pi) - std::log(-std::expm1(-2.0 * kappa));
+		}
+
+		/** Kullback-Leibler divergence KL(p || q) of two vMF lobes (their weights are ignored) */
+		static double kl_divergence(const MergeLobe& p, const MergeLobe& q) {
+			const double A = mean_resultant_length(p.kappa);
+			return log_normalization(p.kappa) - log_normalization(q.kappa) + p.kappa * (A - 1.0) - q.kappa * (A * glm::dot(p.mean, q.mean) - 1.0);
+		}
+
+		/** The single lobe with the same weight and first moment (sum of weight * A(kappa) * mean) as l1 and l2 */
+		static MergeLobe merge_lobes(const MergeLobe& l1, const MergeLobe& l2) {
+			const double w = l1.weight + l2.weight;
+			const glm::dvec3 r = (l1.weight * mean_resultant_length(l1.kappa) * l1.mean + l2.weight * mean_resultant_length(l2.kappa) * l2.mean) / w;
+			const double R = glm::length(r);
+			MergeLobe merged;
+			merged.weight = w;
+			merged.mean = (R > 1e-12) ? r / R : ((l1.weight >= l2.weight) ? l1.mean : l2.mean);
+			merged.kappa = kappa_from_mean_resultant_length(R);
+			return merged;
+		}
+
+		/** Runnalls' cost of replacing l1 and l2 by their merged lobe m: w1 KL(l1 || m) + w2 KL(l2 || m), an upper bound of
+		* the KL divergence the merge adds to the mixture (Runnalls 2007, for Gaussian mixtures). */
+		static double merge_cost(const MergeLobe& l1, const MergeLobe& l2, const MergeLobe& merged) {
+			return l1.weight * kl_divergence(l1, merged) + l2.weight * kl_divergence(l2, merged);
+		}
+
 	public:
 		/** Create a new VMFMixtureVoxel with 0 lobes and an empty data buffer */
 		VMFMixtureVoxel() noexcept : ScalarVoxel<T>(nullptr), vmf_definition(VMFDefinition(0)) {}
@@ -1135,9 +1167,12 @@ namespace radfiled3d {
 		}
 
 		/** Builds the mixture a * weight_a + b * weight_b (both inputs normalized to their own weight sum, the result
-		* renormalized to 1) and reduces it to out.get_lobes() lobes by repeatedly merging the two lobes with the smallest
-		* angle between their means. Merging preserves the first moment: the mean resultant vectors A(kappa) * mean are
-		* averaged by weight and the merged kappa is recovered from the resulting length.
+		* renormalized to 1) and reduces it to out.get_lobes() lobes by repeatedly merging the pair of lobes whose merge
+		* changes the mixture least, by Runnalls' cost w1 KL(l1 || m) + w2 KL(l2 || m) (A. R. Runnalls, "Kullback-Leibler
+		* approach to Gaussian mixture reduction", IEEE TAES 43(3), 2007). Unlike merging the pair with the smallest angle
+		* between their means, this keeps a narrow lobe apart from a wide one that points the same way. Merging preserves
+		* the first moment: the mean resultant vectors A(kappa) * mean are averaged by weight and the merged kappa is
+		* recovered from the resulting length.
 		* An input whose weights are all 0 does not contribute; if both are empty, out is cleared.
 		* out may alias a or b.
 		*/
@@ -1179,28 +1214,21 @@ namespace radfiled3d {
 			const size_t target = out.get_lobes();
 			while (lobes.size() > target && lobes.size() >= 2) {
 				size_t best_i = 0, best_j = 1;
-				double best_cos = -2.0;
+				double best_cost = std::numeric_limits<double>::infinity();
+				MergeLobe best_merged = merge_lobes(lobes[0], lobes[1]);
 				for (size_t i = 0; i < lobes.size(); i++) {
 					for (size_t j = i + 1; j < lobes.size(); j++) {
-						const double c = glm::dot(lobes[i].mean, lobes[j].mean);
-						if (c > best_cos) {
-							best_cos = c;
+						const MergeLobe merged = merge_lobes(lobes[i], lobes[j]);
+						const double cost = merge_cost(lobes[i], lobes[j], merged);
+						if (cost < best_cost) {
+							best_cost = cost;
 							best_i = i;
 							best_j = j;
+							best_merged = merged;
 						}
 					}
 				}
-
-				const MergeLobe& l1 = lobes[best_i];
-				const MergeLobe& l2 = lobes[best_j];
-				const double w = l1.weight + l2.weight;
-				const glm::dvec3 r = (l1.weight * mean_resultant_length(l1.kappa) * l1.mean + l2.weight * mean_resultant_length(l2.kappa) * l2.mean) / w;
-				const double R = glm::length(r);
-				MergeLobe merged;
-				merged.weight = w;
-				merged.mean = (R > 1e-12) ? r / R : ((l1.weight >= l2.weight) ? l1.mean : l2.mean);
-				merged.kappa = kappa_from_mean_resultant_length(R);
-				lobes[best_i] = merged;
+				lobes[best_i] = best_merged;
 				lobes.erase(lobes.begin() + best_j);
 			}
 

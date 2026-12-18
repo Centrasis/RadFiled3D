@@ -146,7 +146,7 @@ std::shared_ptr<IVoxel> encapsulate_voxel(IVoxel* vx) {
     case typing::DType::Int:
         return VOXEL_CAPSULE(vx, ScalarVoxel<int>);
     case typing::DType::Char:
-        return VOXEL_CAPSULE(vx, ScalarVoxel<char>);
+        return VOXEL_CAPSULE(vx, ScalarVoxel<int8_t>);
     case typing::DType::Byte:
         return VOXEL_CAPSULE(vx, ScalarVoxel<uint8_t>);
     case typing::DType::Vec2:
@@ -476,7 +476,7 @@ static py::array layer_to_owning_array(std::shared_ptr<VoxelGrid> grid, bool cha
 #endif
     case typing::DType::Double: return owning_layer_array<double>(grid, channel_first);
     case typing::DType::Int: return owning_layer_array<int>(grid, channel_first);
-    case typing::DType::Char: return owning_layer_array<char>(grid, channel_first);
+    case typing::DType::Char: return owning_layer_array<int8_t>(grid, channel_first);
     case typing::DType::Byte: return owning_layer_array<uint8_t>(grid, channel_first);
     case typing::DType::UInt64: return owning_layer_array<uint64_t>(grid, channel_first);
     case typing::DType::UInt32: return owning_layer_array<unsigned long>(grid, channel_first);
@@ -1197,7 +1197,7 @@ PYBIND11_MODULE(_core, m) {
 				self.add_dynamic_metadata<int64_t>(key, 0LL);
 				break;
             case typing::DType::Char:
-				self.add_dynamic_metadata<char>(key, 0);
+				self.add_dynamic_metadata<int8_t>(key, 0);
                 break;
             case typing::DType::Byte:
                 self.add_dynamic_metadata<uint8_t>(key, 0);
@@ -1258,8 +1258,9 @@ PYBIND11_MODULE(_core, m) {
 	DECLARE_SCALAR_VOXEL(m, uint32_t, "UInt32Voxel", IVoxel);
 	DECLARE_OWNING_SCALAR_VOXEL(m, uint32_t, "OwningUInt32Voxel", ScalarVoxel<uint32_t>);
 
-    DECLARE_SCALAR_VOXEL(m, char, "SCharVoxel", IVoxel);
-    DECLARE_OWNING_SCALAR_VOXEL(m, char, "OwningSCharVoxel", ScalarVoxel<char>);
+    // DType::Char == signed 8-bit; int8_t instead of plain char (unsigned on ARM).
+    DECLARE_SCALAR_VOXEL(m, int8_t, "SCharVoxel", IVoxel);
+    DECLARE_OWNING_SCALAR_VOXEL(m, int8_t, "OwningSCharVoxel", ScalarVoxel<int8_t>);
 
     DECLARE_SCALAR_VOXEL(m, uint8_t, "ByteVoxel", IVoxel);
     DECLARE_OWNING_SCALAR_VOXEL(m, uint8_t, "OwningByteVoxel", ScalarVoxel<uint8_t>);
@@ -1653,7 +1654,7 @@ PYBIND11_MODULE(_core, m) {
                     self.add_layer<int>(name, 0, unit);
                     break;
                 case typing::DType::Char:
-                    self.add_layer<char>(name, 0, unit);
+                    self.add_layer<int8_t>(name, 0, unit);
                     break;
                 case typing::DType::Byte:
                     self.add_layer<uint8_t>(name, 0, unit);
@@ -1715,7 +1716,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<int>>(layer_name, idx));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<char>>(layer_name, idx));
+                        return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<int8_t>>(layer_name, idx));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<uint8_t>>(layer_name, idx));
                     case typing::DType::Vec2:
@@ -1754,7 +1755,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<int>>(layer_name, x, y, z));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<char>>(layer_name, x, y, z));
+                        return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<int8_t>>(layer_name, x, y, z));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<uint8_t>>(layer_name, x, y, z));
                     case typing::DType::Vec2:
@@ -1793,7 +1794,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<int>>(layer_name, x, y, z));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<char>>(layer_name, x, y, z));
+                        return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<int8_t>>(layer_name, x, y, z));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<uint8_t>>(layer_name, x, y, z));
                     case typing::DType::Vec2:
@@ -1835,7 +1836,7 @@ PYBIND11_MODULE(_core, m) {
                         case typing::DType::Int:
 							return create_py_array<int>(self->get_layer<int>(layer), self->get_voxel_counts(), self, copy);
                         case typing::DType::Char:
-							return create_py_array<char>(self->get_layer<char>(layer), self->get_voxel_counts(), self, copy);
+							return create_py_array<int8_t>(self->get_layer<int8_t>(layer), self->get_voxel_counts(), self, copy);
                         case typing::DType::Byte:
                             return create_py_array<uint8_t>(self->get_layer<uint8_t>(layer), self->get_voxel_counts(), self, copy);
                         case typing::DType::UInt64:
@@ -1906,7 +1907,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<int>>(idx));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<char>>(idx));
+                        return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<int8_t>>(idx));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_voxel_flat<ScalarVoxel<uint8_t>>(idx));
                     case typing::DType::Vec2:
@@ -1957,7 +1958,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<int>>(x, y, z));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<char>>(x, y, z));
+                        return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<int8_t>>(x, y, z));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_voxel<ScalarVoxel<uint8_t>>(x, y, z));
                     case typing::DType::Vec2:
@@ -1994,7 +1995,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<int>>(x, y, z));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<char>>(x, y, z));
+                        return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<int8_t>>(x, y, z));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_voxel_by_coord<ScalarVoxel<uint8_t>>(x, y, z));
                     case typing::DType::Vec2:
@@ -2045,7 +2046,7 @@ PYBIND11_MODULE(_core, m) {
 					    case typing::DType::Int:
 						    return create_py_array<int>((int*)self->get_layer()->get_raw_data(), self->get_voxel_counts(), self, copy);
 					    case typing::DType::Char:
-						    return create_py_array<char>((char*)self->get_layer()->get_raw_data(), self->get_voxel_counts(), self, copy);
+						    return create_py_array<int8_t>((int8_t*)self->get_layer()->get_raw_data(), self->get_voxel_counts(), self, copy);
                         case typing::DType::Byte:
                             return create_py_array<uint8_t>((uint8_t*)self->get_layer()->get_raw_data(), self->get_voxel_counts(), self, copy);
                         case typing::DType::UInt64:
@@ -2085,7 +2086,7 @@ PYBIND11_MODULE(_core, m) {
 			    case typing::DType::Int:
 				    return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<int>>(x, y));
 			    case typing::DType::Char:
-				    return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<char>>(x, y));
+				    return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<int8_t>>(x, y));
                 case typing::DType::Byte:
                     return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<uint8_t>>(x, y));
 			    case typing::DType::Vec2:
@@ -2116,7 +2117,7 @@ PYBIND11_MODULE(_core, m) {
 			    case typing::DType::Int:
 				    return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<int>>(phi, theta));
 			    case typing::DType::Char:
-				    return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<char>>(phi, theta));
+				    return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<int8_t>>(phi, theta));
                 case typing::DType::Byte:
                     return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<uint8_t>>(phi, theta));
 			    case typing::DType::Vec2:
@@ -2159,7 +2160,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return create_py_array<int>((int*)self->get_layer()->get_raw_data(), self->get_segments_count(), self, copy);
                     case typing::DType::Char:
-                        return create_py_array<char>((char*)self->get_layer()->get_raw_data(), self->get_segments_count(), self, copy);
+                        return create_py_array<int8_t>((int8_t*)self->get_layer()->get_raw_data(), self->get_segments_count(), self, copy);
                     case typing::DType::Byte:
                         return create_py_array<uint8_t>((uint8_t*)self->get_layer()->get_raw_data(), self->get_segments_count(), self, copy);
                     case typing::DType::UInt64:
@@ -2194,7 +2195,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return VOXEL_REFERENCE(&self.get_segment_flat<ScalarVoxel<int>>(layer, idx));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_segment_flat<ScalarVoxel<char>>(layer, idx));
+                        return VOXEL_REFERENCE(&self.get_segment_flat<ScalarVoxel<int8_t>>(layer, idx));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_segment_flat<ScalarVoxel<uint8_t>>(layer, idx));
                     case typing::DType::Vec2:
@@ -2225,7 +2226,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
 						return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<int>>(layer, phi, theta));
                     case typing::DType::Char:
-                        return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<char>>(layer, phi, theta));
+                        return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<int8_t>>(layer, phi, theta));
                     case typing::DType::Byte:
                         return VOXEL_REFERENCE(&self.get_segment_by_coord<ScalarVoxel<uint8_t>>(layer, phi, theta));
                     case typing::DType::Vec2:
@@ -2256,7 +2257,7 @@ PYBIND11_MODULE(_core, m) {
                 case typing::DType::Int:
                     return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<int>>(layer, x, y));
                 case typing::DType::Char:
-                    return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<char>>(layer, x, y));
+                    return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<int8_t>>(layer, x, y));
                 case typing::DType::Byte:
                     return VOXEL_REFERENCE(&self.get_segment<ScalarVoxel<uint8_t>>(layer, x, y));
                 case typing::DType::Vec2:
@@ -2293,7 +2294,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
 						return create_py_array<int>(self->get_layer<int>(layer), self->get_segments_count(), self, copy);
                     case typing::DType::Char:
-						return create_py_array<char>(self->get_layer<char>(layer), self->get_segments_count(), self, copy);
+						return create_py_array<int8_t>(self->get_layer<int8_t>(layer), self->get_segments_count(), self, copy);
                     case typing::DType::Byte:
                         return create_py_array<uint8_t>(self->get_layer<uint8_t>(layer), self->get_segments_count(), self, copy);
                     case typing::DType::UInt64:
@@ -2748,7 +2749,7 @@ PYBIND11_MODULE(_core, m) {
                     case typing::DType::Int:
                         return create_owning_py_array<int>(data_buffer, voxel_count, sizeof(int));
                     case typing::DType::Char:
-                        return create_owning_py_array<char>(data_buffer, voxel_count, sizeof(char));
+                        return create_owning_py_array<int8_t>(data_buffer, voxel_count, sizeof(char));
                     case typing::DType::Byte:
                         return create_owning_py_array<uint8_t>(data_buffer, voxel_count, sizeof(uint8_t));
                     case typing::DType::UInt64:

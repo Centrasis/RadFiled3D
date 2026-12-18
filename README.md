@@ -38,9 +38,9 @@ Prebuilt wheels are published for:
 
 | Platform | Architectures | Python |
 | -------- | ------------- | ------ |
-| Linux (manylinux 2.28 / 2.17, musllinux 1.2) | x86_64 | 3.11 – 3.14 |
-| Windows | x64 | 3.12 – 3.14 |
-| macOS 11+ (Apple silicon) | arm64 | 3.11 – 3.14 |
+| Linux (manylinux 2.28 / 2.17, musllinux 1.2) | x86_64 | 3.11 – 3.15 |
+| Windows | x64 | 3.12 – 3.15 |
+| macOS 11+ (Apple silicon) | arm64 | 3.11 – 3.15 |
 
 On any other platform — including **Intel macs**, whose wheels were dropped as Apple winds down
 x86 support — pip falls back to the source distribution and compiles the module on the fly. That

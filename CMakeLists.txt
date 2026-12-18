@@ -33,7 +33,7 @@ FetchContent_MakeAvailable(glm)
 
 if(RS_Build_PyBindings)
   set(PYTHON_VERSION "3.11" CACHE STRING "Python Version to use for pyBind11 and conda.")
-  set_property(CACHE PYTHON_VERSION PROPERTY STRINGS  "3.14" "3.13" "3.12" "3.11" "3.10")
+  set_property(CACHE PYTHON_VERSION PROPERTY STRINGS  "3.15" "3.14" "3.13" "3.12" "3.11" "3.10")
   set(PYBIND11_PYTHON_VERSION ${PYTHON_VERSION})
 
   if(NOT Python_FOUND)

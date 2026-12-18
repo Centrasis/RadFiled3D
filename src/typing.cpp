@@ -132,7 +132,7 @@ size_t radfiled3d::typing::Helper::get_bytes_of_dtype(typing::DType dtype)
 	case typing::DType::Int:
 		return sizeof(int);
 	case typing::DType::Char:
-		return sizeof(char);
+		return sizeof(int8_t);
 	case typing::DType::UInt64:
 		return sizeof(uint64_t);
 	case typing::DType::Int64:

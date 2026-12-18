@@ -164,6 +164,21 @@ namespace radfiled3d {
 			*/
 			virtual size_t getFieldDataOffset() const = 0;
 
+			/** Same offset, but resolved against the metadata block of *this* stream instead of the
+			* file the accessor was built from.
+			*
+			* The metadata block is variable-length: dynamic metadata keys are only written when they
+			* are set, so two files of one dataset differ in size whenever one of them carries an
+			* extra key. The per-channel/per-layer offsets are relative to the field data and stay
+			* valid across files -- only this base moves. Reusing the cached base silently mis-seeks
+			* into the voxel data and surfaces as MemoryError or a decoding failure far from the cause,
+			* so every access path must resolve it per stream.
+			*
+			* Costs one seek plus one 8-byte read; the stream position is restored.
+			* @param buffer The stream being read
+			*/
+			size_t getFieldDataOffsetFor(std::istream& buffer) const;
+
 			/** Accesses a voxel from a buffer and returns a pointer to it
 			* @param buffer The buffer to access the voxel from
 			* @param channel_name The name of the channel the voxel is in

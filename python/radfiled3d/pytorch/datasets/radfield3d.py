@@ -26,6 +26,9 @@ class RadField3DDataset(CartesianFieldDataset):
     """
     GROUND_TRUTH_CHANNELS = ["scatter_field", "direct_beam"]
     GROUND_TRUTH_LAYERS = ["spectrum", "flux", "error"]
+    #: Optional directional layer. Loaded only when the stored fields actually carry it,
+    #: so datasets written before vMF support keep working unchanged.
+    VMF_LAYER = "vmf_lobes"
     JOINED_CHANNEL = "radiation"
 
     def __init__(self, file_paths: list[str] = None, zip_file: str = None, data_processings: list[DataProcessing] = None, joined_channels: Union[bool, None] = None):
@@ -33,6 +36,7 @@ class RadField3DDataset(CartesianFieldDataset):
         self.data_processings = data_processings if data_processings is not None else []
         self._field_dimensions = None
         self._has_geometry = None
+        self._has_vmf = None
         # None -> auto-detect from the stored channels; True/False -> forced.
         self._joined_channels = joined_channels
 
@@ -52,6 +56,21 @@ class RadField3DDataset(CartesianFieldDataset):
         if self._has_geometry is None:
             self._has_geometry = self._get_field(0).has_channel("geometry")
         return self._has_geometry
+
+    @property
+    def has_vmf(self) -> bool:
+        """True if the stored fields carry a ``vmf_lobes`` layer in their ground-truth
+        channels. Auto-detected once from the first field."""
+        if self._has_vmf is None:
+            field = self._get_field(0)
+            channel = self._joined_channel_name() if self.joined_channels else self.GROUND_TRUTH_CHANNELS[0]
+            self._has_vmf = field.has_channel(channel) and field.get_channel(channel).has_layer(self.VMF_LAYER)
+        return self._has_vmf
+
+    @property
+    def ground_truth_layers(self) -> list[str]:
+        """The layers actually loaded as ground truth, including ``vmf_lobes`` where present."""
+        return [*self.GROUND_TRUTH_LAYERS, self.VMF_LAYER] if self.has_vmf else list(self.GROUND_TRUTH_LAYERS)
 
     @property
     def joined_channels(self) -> bool:
@@ -75,31 +94,33 @@ class RadField3DDataset(CartesianFieldDataset):
         return self.field_accessor.access_field_arrays(self.file_paths[idx], channels, layers, True)
 
     def _load_ground_truth(self, idx: int) -> Union[RadiationField, RadiationFieldChannel]:
+        layers = self.ground_truth_layers
         if self.joined_channels:
             channel = self._joined_channel_name()
-            arrays = self._access_field_arrays(idx, [channel], self.GROUND_TRUTH_LAYERS)
+            arrays = self._access_field_arrays(idx, [channel], layers)
             return RadiationFieldChannel(
                 spectrum=torch.from_numpy(arrays[channel]["spectrum"]),
                 flux=torch.from_numpy(arrays[channel]["flux"]),
-                error=torch.from_numpy(arrays[channel]["error"])
+                error=torch.from_numpy(arrays[channel]["error"]),
+                vmf_lobes=torch.from_numpy(arrays[channel][self.VMF_LAYER]) if self.has_vmf else None
             )
 
-        arrays = self._access_field_arrays(idx, self.GROUND_TRUTH_CHANNELS, self.GROUND_TRUTH_LAYERS)
+        arrays = self._access_field_arrays(idx, self.GROUND_TRUTH_CHANNELS, layers)
 
         def t(channel: str, layer: str) -> Tensor:
             return torch.from_numpy(arrays[channel][layer])
 
-        return RadiationField(
-            scatter_field=RadiationFieldChannel(
-                spectrum=t("scatter_field", "spectrum"),
-                flux=t("scatter_field", "flux"),
-                error=t("scatter_field", "error")
-            ),
-            direct_beam=RadiationFieldChannel(
-                spectrum=t("direct_beam", "spectrum"),
-                flux=t("direct_beam", "flux"),
-                error=t("direct_beam", "error")
+        def channel_of(name: str) -> RadiationFieldChannel:
+            return RadiationFieldChannel(
+                spectrum=t(name, "spectrum"),
+                flux=t(name, "flux"),
+                error=t(name, "error"),
+                vmf_lobes=t(name, self.VMF_LAYER) if self.has_vmf else None
             )
+
+        return RadiationField(
+            scatter_field=channel_of("scatter_field"),
+            direct_beam=channel_of("direct_beam")
         )
 
     def _maybe_add_geometry(self, input: DirectionalInput, idx: int) -> DirectionalInput:
@@ -166,25 +187,21 @@ class RadField3DDataset(CartesianFieldDataset):
 
     def transform2training_input(self, field: CartesianRadiationField, metadata: Metadata) -> TrainingInputData:
         with torch.no_grad():
-            if self.joined_channels:
-                channel = self._joined_channel_name()
-                rad_field = RadiationFieldChannel(
-                    spectrum=RadiationFieldHelper.load_tensor_from_field(field, channel, "spectrum"),
-                    flux=RadiationFieldHelper.load_tensor_from_field(field, channel, "flux"),
-                    error=RadiationFieldHelper.load_tensor_from_field(field, channel, "error")
+            def channel_of(name: str) -> RadiationFieldChannel:
+                load = RadiationFieldHelper.load_tensor_from_field
+                return RadiationFieldChannel(
+                    spectrum=load(field, name, "spectrum"),
+                    flux=load(field, name, "flux"),
+                    error=load(field, name, "error"),
+                    vmf_lobes=load(field, name, self.VMF_LAYER) if self.has_vmf else None
                 )
+
+            if self.joined_channels:
+                rad_field = channel_of(self._joined_channel_name())
             else:
                 rad_field = RadiationField(
-                    scatter_field=RadiationFieldChannel(
-                        spectrum=RadiationFieldHelper.load_tensor_from_field(field, "scatter_field", "spectrum"),
-                        flux=RadiationFieldHelper.load_tensor_from_field(field, "scatter_field", "flux"),
-                        error=RadiationFieldHelper.load_tensor_from_field(field, "scatter_field", "error")
-                    ),
-                    direct_beam=RadiationFieldChannel(
-                        spectrum=RadiationFieldHelper.load_tensor_from_field(field, "direct_beam", "spectrum"),
-                        flux=RadiationFieldHelper.load_tensor_from_field(field, "direct_beam", "flux"),
-                        error=RadiationFieldHelper.load_tensor_from_field(field, "direct_beam", "error")
-                    )
+                    scatter_field=channel_of("scatter_field"),
+                    direct_beam=channel_of("direct_beam")
                 )
             return TrainingInputData(input=self._build_input(metadata), ground_truth=rad_field)
         
@@ -289,12 +306,15 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
                 metadata_cache.beam_shape_parameters[i] = data.input.beam_shape_parameters.detach()
             if metadata_cache.beam_shape_type is not None and data.input.beam_shape_type is not None:
                 metadata_cache.beam_shape_type[i] = data.input.beam_shape_type.detach()
-            fields_cache.scatter_field.spectrum[i] = data.ground_truth.scatter_field.spectrum.detach()
-            fields_cache.scatter_field.flux[i] = data.ground_truth.scatter_field.flux.detach()
-            fields_cache.scatter_field.error[i] = data.ground_truth.scatter_field.error.detach()
-            fields_cache.direct_beam.spectrum[i] = data.ground_truth.direct_beam.spectrum.detach()
-            fields_cache.direct_beam.flux[i] = data.ground_truth.direct_beam.flux.detach()
-            fields_cache.direct_beam.error[i] = data.ground_truth.direct_beam.error.detach()
+            for cache_channel, gt_channel in (
+                (fields_cache.scatter_field, data.ground_truth.scatter_field),
+                (fields_cache.direct_beam, data.ground_truth.direct_beam),
+            ):
+                cache_channel.spectrum[i] = gt_channel.spectrum.detach()
+                cache_channel.flux[i] = gt_channel.flux.detach()
+                cache_channel.error[i] = gt_channel.error.detach()
+                if cache_channel.vmf_lobes is not None and gt_channel.vmf_lobes is not None:
+                    cache_channel.vmf_lobes[i] = gt_channel.vmf_lobes.detach()
         metadata_cache.direction.requires_grad_(False)
         metadata_cache.origin.requires_grad_(False)
         metadata_cache.spectrum.requires_grad_(False)
@@ -304,12 +324,12 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
             metadata_cache.beam_shape_parameters.requires_grad_(False)
         if metadata_cache.beam_shape_type is not None:
             metadata_cache.beam_shape_type.requires_grad_(False)
-        fields_cache.scatter_field.spectrum.requires_grad_(False)
-        fields_cache.scatter_field.flux.requires_grad_(False)
-        fields_cache.scatter_field.error.requires_grad_(False)
-        fields_cache.direct_beam.spectrum.requires_grad_(False)
-        fields_cache.direct_beam.flux.requires_grad_(False)
-        fields_cache.direct_beam.error.requires_grad_(False)
+        for cache_channel in (fields_cache.scatter_field, fields_cache.direct_beam):
+            cache_channel.spectrum.requires_grad_(False)
+            cache_channel.flux.requires_grad_(False)
+            cache_channel.error.requires_grad_(False)
+            if cache_channel.vmf_lobes is not None:
+                cache_channel.vmf_lobes.requires_grad_(False)
 
         return metadata_cache, fields_cache
 
@@ -327,6 +347,14 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
             field_voxel_counts = first_data.ground_truth.scatter_field.spectrum.shape[1:4]
             scatter_spectrum_bins = first_data.ground_truth.scatter_field.spectrum.shape[0]
             direct_spectrum_bins = first_data.ground_truth.direct_beam.spectrum.shape[0]
+
+            def vmf_cache(gt_channel) -> Union[Tensor, None]:
+                if gt_channel.vmf_lobes is None:
+                    return None
+                return torch.empty(
+                    (len(self.file_paths), gt_channel.vmf_lobes.shape[0], *field_voxel_counts),
+                    dtype=torch.float32
+                ).share_memory_()
             self.cached_metadata = DirectionalInput(
                 direction=torch.empty((len(self.file_paths), 3), dtype=torch.float32).share_memory_(),
                 origin=torch.empty((len(self.file_paths), 3), dtype=torch.float32).share_memory_(),
@@ -340,12 +368,14 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
                 scatter_field=RadiationFieldChannel(
                     spectrum=torch.empty((len(self.file_paths), scatter_spectrum_bins, *field_voxel_counts), dtype=torch.float32).share_memory_(),
                     flux=torch.empty((len(self.file_paths), 1, *field_voxel_counts), dtype=torch.float32).share_memory_(),
-                    error=torch.empty((len(self.file_paths), 1, *field_voxel_counts), dtype=torch.float32).share_memory_()
+                    error=torch.empty((len(self.file_paths), 1, *field_voxel_counts), dtype=torch.float32).share_memory_(),
+                    vmf_lobes=vmf_cache(first_data.ground_truth.scatter_field)
                 ),
                 direct_beam=RadiationFieldChannel(
                     spectrum=torch.empty((len(self.file_paths), direct_spectrum_bins, *field_voxel_counts), dtype=torch.float32).share_memory_(),
                     flux=torch.empty((len(self.file_paths), 1, *field_voxel_counts), dtype=torch.float32).share_memory_(),
-                    error=torch.empty((len(self.file_paths), 1, *field_voxel_counts), dtype=torch.float32).share_memory_()
+                    error=torch.empty((len(self.file_paths), 1, *field_voxel_counts), dtype=torch.float32).share_memory_(),
+                    vmf_lobes=vmf_cache(first_data.ground_truth.direct_beam)
                 )
             )
 
@@ -356,18 +386,27 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
         cached_metadata = self.cached_metadata if external_metadata_cache is None else external_metadata_cache
         xyz = torch.tensor(xyz, dtype=torch.float32, device=cached_fields.scatter_field.flux.device, requires_grad=False) if not isinstance(xyz, Tensor) else xyz
         xyz_idx = xyz.long()
+        # xyz is either a single (3,) voxel or a batch of (n, 3). Taking xyz_idx[0..2] works only
+        # in the first case; for a batch it picks the first three *rows*, which silently happens to
+        # broadcast when the batch size is exactly 3 and raises an IndexError otherwise.
+        if xyz_idx.ndim == 1:
+            vx, vy, vz = xyz_idx[0], xyz_idx[1], xyz_idx[2]
+        else:
+            vx, vy, vz = xyz_idx[:, 0], xyz_idx[:, 1], xyz_idx[:, 2]
+
+        def voxel_of(cache_channel: RadiationFieldChannel) -> RadiationFieldChannel:
+            def pick(t: Union[Tensor, None]) -> Union[Tensor, None]:
+                return t[idx, :, vx, vy, vz].clone() if t is not None else None
+            return RadiationFieldChannel(
+                spectrum=pick(cache_channel.spectrum),
+                flux=pick(cache_channel.flux),
+                error=pick(cache_channel.error),
+                vmf_lobes=pick(cache_channel.vmf_lobes)
+            )
 
         field = RadiationField(
-            scatter_field=RadiationFieldChannel(
-                spectrum=cached_fields.scatter_field.spectrum[idx, :, xyz_idx[0], xyz_idx[1], xyz_idx[2]].clone(),
-                flux=cached_fields.scatter_field.flux[idx, :, xyz_idx[0], xyz_idx[1], xyz_idx[2]].clone(),
-                error=cached_fields.scatter_field.error[idx, :, xyz_idx[0], xyz_idx[1], xyz_idx[2]].clone()
-            ),
-            direct_beam=RadiationFieldChannel(
-                spectrum=cached_fields.direct_beam.spectrum[idx, :, xyz_idx[0], xyz_idx[1], xyz_idx[2]].clone(),
-                flux=cached_fields.direct_beam.flux[idx, :, xyz_idx[0], xyz_idx[1], xyz_idx[2]].clone(),
-                error=cached_fields.direct_beam.error[idx, :, xyz_idx[0], xyz_idx[1], xyz_idx[2]].clone()
-            )
+            scatter_field=voxel_of(cached_fields.scatter_field),
+            direct_beam=voxel_of(cached_fields.direct_beam)
         ) if cached_fields is not None else None
         # normalize xyz to 0 to 1
         field_voxel_counts = torch.tensor([self.field_voxel_counts.x, self.field_voxel_counts.y, self.field_voxel_counts.z], dtype=torch.float32, device=xyz.device, requires_grad=False)
@@ -498,11 +537,7 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
                     "scatter_field",
                     "direct_beam"
                 ],
-                [
-                    "spectrum",
-                    "flux",
-                    "error"
-                ]
+                self.ground_truth_layers
             )
             geom_accessor = VoxelCollectionAccessor(self.field_accessor, ["geometry"], ["density"]) if self.has_geometry else None
             field_voxel_counts = torch.tensor([self.field_voxel_counts.x, self.field_voxel_counts.y, self.field_voxel_counts.z], dtype=torch.float32, device=xyz.device, requires_grad=False)
@@ -600,12 +635,14 @@ class RadField3DVoxelwiseDataset(RadField3DDataset):
                     scatter_field=RadiationFieldChannel(
                         spectrum=_gt("scatter_field", "spectrum"),
                         flux=_gt("scatter_field", "flux").unsqueeze(-1),
-                        error=_gt("scatter_field", "error").unsqueeze(-1)
+                        error=_gt("scatter_field", "error").unsqueeze(-1),
+                        vmf_lobes=_gt("scatter_field", self.VMF_LAYER) if self.has_vmf else None
                     ),
                     direct_beam=RadiationFieldChannel(
                         spectrum=_gt("direct_beam", "spectrum"),
                         flux=_gt("direct_beam", "flux").unsqueeze(-1),
-                        error=_gt("direct_beam", "error").unsqueeze(-1)
+                        error=_gt("direct_beam", "error").unsqueeze(-1),
+                        vmf_lobes=_gt("direct_beam", self.VMF_LAYER) if self.has_vmf else None
                     )
                 )
             )

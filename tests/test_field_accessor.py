@@ -537,3 +537,49 @@ def test_non_rf3_file_is_rejected(tmp_path):
     with pytest.raises(RadiationFieldStoreException) as excinfo:
         FieldStore.load(str(truncated))
     assert "too short" in str(excinfo.value)
+
+
+def test_accessor_handles_varying_metadata_size(tmp_path):
+    """Regression: dynamic metadata keys are only written when set, so files of one dataset
+    differ in header length whenever one carries an extra key. The accessor cached the metadata
+    size of the file it was built from and rebased every layer seek on it, which mis-seeked into
+    the voxel data of every other file -- surfacing as MemoryError or a decode failure, far from
+    the cause. Observed on DS04-Angio-ArtisQ, where 35 of 274 fields carry 'patient_overlap'
+    and are exactly 149 bytes larger.
+    """
+    import os
+
+    def fresh_metadata():
+        return RadiationFieldMetadataV1(
+            RadiationFieldSimulationMetadataV1(
+                100, "", "Phys",
+                RadiationFieldXRayTubeMetadataV1(vec3(0, 0, 0), vec3(0, 0, 0), 0, "TubeID")
+            ),
+            RadiationFieldSoftwareMetadataV1("RadFiled3D", "0.1.0", "repo", "commit")
+        )
+
+    def write(path, extra_key):
+        field = CartesianRadiationField(vec3(1, 1, 1), vec3(0.25, 0.25, 0.25))
+        field.add_channel("radiation")
+        field.get_channel("radiation").add_layer("flux", "unit", DType.FLOAT32)
+        field.get_channel("radiation").get_layer_as_ndarray("flux")[:] = 3.5
+        metadata = fresh_metadata()
+        if extra_key:
+            metadata.add_dynamic_metadata("patient_overlap", DType.BYTE).set_data(1)
+        FieldStore.store(field, metadata, path, StoreVersion.V1)
+
+    with_key = str(tmp_path / "with_key.rf3")
+    without_key = str(tmp_path / "without_key.rf3")
+    write(with_key, True)
+    write(without_key, False)
+
+    assert os.path.getsize(with_key) != os.path.getsize(without_key), \
+        "fixture is pointless unless the extra key actually changes the file size"
+
+    # an accessor built from either file must read both, and agree with a full load
+    for built_from in (with_key, without_key):
+        accessor = FieldStore.construct_field_accessor(built_from)
+        for target in (with_key, without_key):
+            flux = accessor.access_field_arrays(target, ["radiation"], ["flux"], True)["radiation"]["flux"]
+            assert flux.shape == (1, 4, 4, 4)
+            assert np.allclose(flux, 3.5), f"accessor from {built_from} mis-read {target}"

@@ -2,6 +2,14 @@ from radfiled3d import CartesianRadiationField, RadiationFieldMetadataV1, Radiat
 from radfiled3d.glm import vec2, vec3, vec4, uvec3
 import pickle
 
+METADATA = RadiationFieldMetadataV1(
+    RadiationFieldSimulationMetadataV1(
+        100, "", "Phys",
+        RadiationFieldXRayTubeMetadataV1(vec3(0, 0, 0), vec3(0, 0, 0), 0, "TubeID")
+    ),
+    RadiationFieldSoftwareMetadataV1("RadFiled3D", "0.1.0", "repo", "commit")
+)
+
 
 def test_vec2():
     v1 = vec2(1.0, 2.0)
@@ -216,3 +224,34 @@ def test_int64_layers():
         assert int(loaded["c"]["counts"][0, 0, 0, 0]) == -42
         assert int(loaded["c"]["counts"][1, 1, 1, 0]) == largest
         assert isinstance(loaded["c"].get_voxel("counts", 1, 1, 1), Int64Voxel)
+
+
+def test_schar_is_signed_8bit_everywhere(tmp_path):
+    # Regression: DType.SCHAR used to be plain `char`, whose signedness is platform-dependent
+    # (signed on x86, unsigned on ARM) -- the same .rf3 file read back different values per
+    # platform. It is int8_t now; BYTE stays the unsigned 8-bit type.
+    import numpy as np
+    from radfiled3d import DType
+    from radfiled3d.store import FieldStore, StoreVersion
+
+    field = CartesianRadiationField(vec3(1, 1, 1), vec3(0.5, 0.5, 0.5))
+    channel = field.add_channel("c")
+    channel.add_layer("schar", "", DType.SCHAR)
+    channel.add_layer("byte", "", DType.BYTE)
+
+    assert channel.get_layer_as_ndarray("schar").dtype == np.int8
+    assert channel.get_layer_as_ndarray("byte").dtype == np.uint8
+
+    channel.get_layer_as_ndarray("schar")[:] = -5
+    channel.get_layer_as_ndarray("byte")[:] = 250
+
+    path = str(tmp_path / "schar.rf3")
+    FieldStore.store(field, METADATA, path, StoreVersion.V1)
+    loaded = FieldStore.load(path).get_channel("c")
+
+    assert loaded.get_layer_as_ndarray("schar").dtype == np.int8
+    assert loaded.get_layer_as_ndarray("byte").dtype == np.uint8
+    assert np.all(loaded.get_layer_as_ndarray("schar") == -5)
+    assert np.all(loaded.get_layer_as_ndarray("byte") == 250)
+    # and through the voxel accessor, not only the ndarray view
+    assert loaded.get_voxel_flat("schar", 0).get_data() == -5

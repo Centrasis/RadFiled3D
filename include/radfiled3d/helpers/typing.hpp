@@ -85,7 +85,11 @@ namespace radfiled3d {
 		template<> inline std::string Helper::get_plain_type_name<float>()         { return "float"; }
 		template<> inline std::string Helper::get_plain_type_name<double>()        { return "double"; }
 		template<> inline std::string Helper::get_plain_type_name<int>()           { return "int"; }
+		// DType::Char is a *signed* 8-bit value. Plain `char` has platform-dependent signedness
+		// (signed on x86, unsigned on ARM), so int8_t/signed char is the type actually used;
+		// both keep the on-disk tag "char" so v1 files stay readable.
 		template<> inline std::string Helper::get_plain_type_name<char>()          { return "char"; }
+		template<> inline std::string Helper::get_plain_type_name<signed char>()   { return "char"; }
 		template<> inline std::string Helper::get_plain_type_name<unsigned char>() { return "unsigned char"; }
 		template<> inline std::string Helper::get_plain_type_name<unsigned int>()  { return "unsigned int"; }
 		// 64-bit unsigned is stored under the canonical fixed-width name. unsigned long is 64-bit on

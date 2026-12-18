@@ -81,6 +81,23 @@ def test_vmf_merge():
     assert weights == pytest.approx([0.25, 0.75])
 
 
+def test_vmf_merge_keeps_a_narrow_lobe_apart_from_a_wide_one():
+    """Runnalls' cost merges the two medium lobes, not the narrow peak into the wide background along x."""
+    s15, c15 = np.sin(np.radians(15.0)), np.cos(np.radians(15.0))
+    a = OwningVMFMixtureVoxel(2)
+    b = OwningVMFMixtureVoxel(2)
+    a.set_lobe(0, 0.4, vec3(1, 0, 0), 200.0)
+    a.set_lobe(1, 0.3, vec3(1, 0, 0), 1.0)
+    b.set_lobe(0, 0.15, vec3(0, 1, 0), 50.0)
+    b.set_lobe(1, 0.15, vec3(s15, c15, 0), 50.0)
+    out = OwningVMFMixtureVoxel(3)
+    VMFMixtureVoxel.merge(a, 0.7, b, 0.3, out)
+    lobes = sorted((out.get_kappa(k), out.get_weight(k)) for k in range(3))
+    assert lobes[2] == pytest.approx((200.0, 0.4), rel=1e-4)
+    assert lobes[0] == pytest.approx((1.0, 0.3), rel=1e-4)
+    assert lobes[1][1] == pytest.approx(0.3, rel=1e-5) and 30.0 < lobes[1][0] < 50.0
+
+
 def test_vmf_get_layer_as_ndarray():
     _, ch = create_field()
     fill_lobes(cast(VMFMixtureVoxel, ch.get_voxel("vmf", 1, 2, 3)))

@@ -349,7 +349,7 @@ void storage::v1::FieldStore::join(std::shared_ptr<IRadiationField> target, std:
 #endif
 					break;
 				case typing::DType::Char:
-					target_channel->merge_data_buffer<char>(layer_name, *channel.second.get(), ExporterHelpers::get_join_function<char>(join_mode, ratio));
+					target_channel->merge_data_buffer<int8_t>(layer_name, *channel.second.get(), ExporterHelpers::get_join_function<int8_t>(join_mode, ratio));
 					break;
 				case typing::DType::Byte:
 					target_channel->merge_data_buffer<uint8_t>(layer_name, *channel.second.get(), ExporterHelpers::get_join_function<uint8_t>(join_mode, ratio));

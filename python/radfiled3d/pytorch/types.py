@@ -6,6 +6,11 @@ class RadiationFieldChannel(NamedTuple):
     spectrum: Tensor
     flux: Tensor
     error: Union[Tensor, None] = None
+    #: von-Mises-Fisher lobes, flattened to one component axis of ``lobes * 5``.
+    #: The five values per lobe are ``(weight, mean.x, mean.y, mean.z, kappa)``, so a
+    #: field-shaped tensor ``(25, x, y, z)`` reshapes to ``(5, 5, x, y, z)`` to recover
+    #: the lobe structure. ``None`` when the field has no ``vmf_lobes`` layer.
+    vmf_lobes: Union[Tensor, None] = None
 
 
 class RadiationField(NamedTuple):
