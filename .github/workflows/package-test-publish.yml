@@ -210,6 +210,11 @@ jobs:
         CIBW_ARCHS: "x86_64"
         CIBW_ENVIRONMENT_PASS_LINUX: "GITHUB_REF"
         CIBW_BUILD: ${{ matrix.legacy-build }}
+        # numpy 2.2.x is the last release with glibc 2.17 wheels. Without this, pip in the
+        # test venv picks the newest numpy sdist and compiles it, which fails here since
+        # numpy 2.5 needs GCC >= 10.3 and manylinux2014 ships 10.2.1. Wheels only, so the
+        # resolver falls back to the newest numpy that still has one for this platform.
+        CIBW_ENVIRONMENT: "PIP_ONLY_BINARY=numpy"
         CIBW_PROJECT_REQUIRES_PYTHON: ">=3.11"
         CIBW_TEST_REQUIRES: "pytest numpy"
         CIBW_TEST_COMMAND: "python -m pytest {project}/tests"
