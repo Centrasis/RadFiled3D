@@ -691,11 +691,12 @@ namespace {
 	}
 
 	TEST(Storage, JoinByteLayersSaturate) {
-		auto make_field = [](uint8_t mask_value, char offset_value) {
+		// DType::Char is int8_t: a file read back yields ScalarVoxel<int8_t>, never ScalarVoxel<char>.
+		auto make_field = [](uint8_t mask_value, int8_t offset_value) {
 			auto field = std::make_shared<CartesianRadiationField>(glm::vec3(0.2f), glm::vec3(0.05f));
 			auto channel = std::static_pointer_cast<VoxelGridBuffer>(field->add_channel("geometry"));
 			channel->add_layer<uint8_t>("mask", mask_value, "");
-			channel->add_layer<char>("offset", offset_value, "");
+			channel->add_layer<int8_t>("offset", offset_value, "");
 			return field;
 		};
 		std::remove("test08.rf3");
@@ -710,7 +711,7 @@ namespace {
 		auto geometry = joined->get_channel("geometry");
 		EXPECT_EQ(geometry->get_voxel_flat<ScalarVoxel<uint8_t>>("mask", 0).get_data(), 255);
 		EXPECT_EQ(geometry->get_voxel_flat<ScalarVoxel<uint8_t>>("mask", 1).get_data(), 255);
-		EXPECT_EQ(geometry->get_voxel_flat<ScalarVoxel<char>>("offset", 0).get_data(), std::numeric_limits<char>::max());
+		EXPECT_EQ(geometry->get_voxel_flat<ScalarVoxel<int8_t>>("offset", 0).get_data(), std::numeric_limits<int8_t>::max());
 		std::remove("test08.rf3");
 	}
 
@@ -1091,7 +1092,6 @@ namespace {
 			)
 		);
 
-		FieldStore::enable_file_lock_synchronization(true);
 		EXPECT_NO_THROW(FieldStore::store(field, std::static_pointer_cast<radfiled3d::storage::RadiationFieldMetadata>(metadata), "test07.rf3", StoreVersion::V1));
 		EXPECT_NO_THROW(FieldStore::join(field, std::static_pointer_cast<radfiled3d::storage::RadiationFieldMetadata>(metadata), "test07.rf3", FieldJoinMode::Add, FieldJoinCheckMode::Strict));
 

@@ -576,23 +576,12 @@ namespace radfiled3d {
 		*/
 		class FieldStore {
 		protected:
-			static bool file_lock_synchronization;
-
 			static const BasicFieldStore* get_store_by(std::istream& buffer);
 			static const BasicFieldStore* get_store_by(StoreVersion version);
 		public:
 			/** Initialize the store instance on first use.
 			*/
 			static void ensure_registered_stores();
-
-			/** Enable or disable file transaction synchronization. This will make sure, that only one process can perform transactions such as joining on a file at a time and that other processes are queued.
-			* Default is disabled
-			* @param enable Enable or disable the synchronization
-			*/
-			[[deprecated("This feature is highly experimental and not tested on platforms!")]]
-			static void enable_file_lock_synchronization(bool enable) {
-				FieldStore::file_lock_synchronization = enable;
-			}
 
 			/** Get the version of the store that created a buffer
 			* @param buffer The buffer to get the store version from

@@ -22,14 +22,12 @@ namespace fs = std::filesystem;
 #include <cstring>
 #include "radfiled3d/storage/field_serializer.hpp"
 #include "radfiled3d/storage/registry.hpp"
-#include <radfiled3d/helpers/file_lock.hpp>
 
 
 using namespace radfiled3d;
 using namespace radfiled3d::storage::filed_types;
 using namespace radfiled3d::storage;
 
-bool FieldStore::file_lock_synchronization = false;
 
 
 void IRadiationFieldExporter::store(std::shared_ptr<IRadiationField> field, std::shared_ptr<radfiled3d::storage::RadiationFieldMetadata> metadata, const std::string& file) const
@@ -477,8 +475,6 @@ std::shared_ptr<VoxelLayer> FieldStore::load_single_layer(std::istream& buffer, 
 
 void FieldStore::join(std::shared_ptr<IRadiationField> field, std::shared_ptr<RadiationFieldMetadata> metadata, const std::string& file, FieldJoinMode join_mode, FieldJoinCheckMode check_mode, StoreVersion fallback_version)
 {
-	FileLock file_lock(file, FieldStore::file_lock_synchronization);
-
 	if (!fs::exists(file)) {
 		FieldStore::ensure_registered_stores();
 
@@ -554,8 +550,6 @@ void FieldStore::join(std::shared_ptr<IRadiationField> field, std::shared_ptr<Ra
 
 void FieldStore::replace(std::shared_ptr<IRadiationField> field, std::shared_ptr<RadiationFieldMetadata> metadata, const std::string& file, StoreVersion version)
 {
-	FileLock file_lock(file, FieldStore::file_lock_synchronization);
-
 	if (!fs::exists(file)) {
 		FieldStore::store(field, metadata, file, version);
 		return;

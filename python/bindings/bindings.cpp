@@ -2645,7 +2645,6 @@ PYBIND11_MODULE(_core, m) {
 
         py::class_<storage::FieldStore>(m, "FieldStore")
             .def_static("ensure_registered_stores", &storage::FieldStore::ensure_registered_stores)
-            .def_static("enable_file_lock_synchronization", &storage::FieldStore::enable_file_lock_synchronization)
             .def_static("get_store_version", static_cast<storage::StoreVersion(*)(const std::string&)>(&storage::FieldStore::get_store_version))
             .def_static("load", static_cast<std::shared_ptr<IRadiationField>(*)(const std::string&)>(&FieldStore::load))
             .def_static("load_from_buffer", [](const std::string& bytes) {

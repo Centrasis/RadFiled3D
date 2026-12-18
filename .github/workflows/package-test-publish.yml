@@ -362,7 +362,11 @@ jobs:
             python-name: cp314
           - python-version: 3.15
             python-name: cp315
-    runs-on: windows-latest
+    # Uploading needs no Windows runner: the wheel was built and tested in build-windows.
+    # Publishing from Linux via trusted publishing (OIDC) attaches the PEP 740 provenance
+    # attestation that the former twine + API token upload left out ("Incomplete
+    # provenance" on PyPI).
+    runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     name: Publish on Windows ${{ matrix.python-version }}
     # A release is all-or-nothing: every publish waits on every platform's build (each of
@@ -380,32 +384,13 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Configure .pypirc
-        run: |
-          echo "[distutils]" > ~/.pypirc
-          echo "index-servers = pypi RadFiled3D" >> ~/.pypirc
-          echo "[pypi]" >> ~/.pypirc
-          echo "repository: https://upload.pypi.org/legacy/" >> ~/.pypirc
-          echo "username: __token__" >> ~/.pypirc
-          echo "password: ${{ secrets.TWINE_PASSWORD }}" >> ~/.pypirc
-          echo "[RadFiled3D]" >> ~/.pypirc
-          echo "repository: https://upload.pypi.org/legacy/" >> ~/.pypirc
-          echo "username: __token__" >> ~/.pypirc
-          echo "password: ${{ secrets.TWINE_PASSWORD }}" >> ~/.pypirc
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
       - name: Download all the dists
         uses: actions/download-artifact@v8
         with:
           name: build-windows-artifact-${{ matrix.python-version }}
           path: dist/
       - name: Publish to PyPI
-        run: |
-          $whl = Get-ChildItem -Path dist\*.whl | Select-Object -First 1
-          python -m pip install twine
-          python -m twine upload --repository RadFiled3D $whl.FullName
+        uses: pypa/gh-action-pypi-publish@release/v1
   publish-macos:
     runs-on: ubuntu-latest
     strategy:
