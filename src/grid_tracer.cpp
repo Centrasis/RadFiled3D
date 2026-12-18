@@ -292,9 +292,17 @@ bool LinetracingGridTracer::intersectsAABB(const glm::vec3& line_start, const gl
 	if (glm::abs(diff.y) > (box_half_size.y + line_half_size.y)) return false;
 	if (glm::abs(diff.z) > (box_half_size.z + line_half_size.z)) return false;
 
-	if (glm::abs(diff.y * line_dir.z - diff.z * line_dir.y) > (box_half_size.y * abs_line_dir.z + box_half_size.z * abs_line_dir.y)) return false;
-	if (glm::abs(diff.z * line_dir.x - diff.x * line_dir.z) > (box_half_size.z * abs_line_dir.x + box_half_size.x * abs_line_dir.z)) return false;
-	if (glm::abs(diff.x * line_dir.y - diff.y * line_dir.x) > (box_half_size.x * abs_line_dir.y + box_half_size.y * abs_line_dir.x)) return false;
+	// The cross-product tests are evaluated in double on purpose. A line that only grazes a box
+	// (e.g. a voxel diagonal passing a corner) sits right on the boundary of these tests, so in
+	// float the outcome was decided by the last bit of rounding -- and that bit depends on whether
+	// the compiler fuses a * b + c into one FMA instruction (the default on arm64, and on x86 with
+	// -mfma / -march=native), so the same trace returned different voxels per platform. The
+	// product of two floats is exact in double, which makes fused and unfused evaluation agree
+	// and decides a graze by the actual float coordinates instead of by accumulated error.
+	const glm::dvec3 d(diff), dir(line_dir), half(box_half_size), abs_dir(abs_line_dir);
+	if (glm::abs(d.y * dir.z - d.z * dir.y) > (half.y * abs_dir.z + half.z * abs_dir.y)) return false;
+	if (glm::abs(d.z * dir.x - d.x * dir.z) > (half.z * abs_dir.x + half.x * abs_dir.z)) return false;
+	if (glm::abs(d.x * dir.y - d.y * dir.x) > (half.x * abs_dir.y + half.y * abs_dir.x)) return false;
 
 	return true;
 }

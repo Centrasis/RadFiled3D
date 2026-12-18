@@ -229,44 +229,81 @@ namespace {
 		EXPECT_EQ(result.size(), 999);
 	}
 
+	// Whether a line that only grazes a voxel (touches a corner, an edge or a face) hits it is decided
+	// by the last bit of floating-point rounding, and that bit differs between targets: with fused
+	// multiply-add (arm64, x86 with -mfma / -march=native) a grazed voxel can drop out or come in.
+	// The expectations below therefore pin what every correct build must return -- the voxels the
+	// line really passes through -- and only bound the grazed ones, instead of an exact count.
 	TEST(LineTracing, TraceInside) {
 		CartesianRadiationField field(glm::vec3(1.f), glm::vec3(0.1));
 		auto buffer = field.add_channel("test");
+		const VoxelGridBuffer& grid_buffer = *(VoxelGridBuffer*)buffer.get();
 		LinetracingGridTracer tracer(*(VoxelGridBuffer*)buffer.get());
+
+		const auto indices_of = [&](const std::vector<size_t>& result) {
+			std::vector<glm::uvec3> indices;
+			for (size_t idx : result)
+				indices.push_back(grid_buffer.get_grid().get_voxel_indices(idx));
+			return indices;
+		};
+		const auto contains = [&](const std::vector<size_t>& result, unsigned int x, unsigned int y, unsigned int z) {
+			return std::find(result.begin(), result.end(), grid_buffer.get_grid().get_voxel_idx(x, y, z)) != result.end();
+		};
+		const auto expect_unique = [](const std::vector<size_t>& result) {
+			EXPECT_EQ(result.size(), std::set<size_t>(result.begin(), result.end()).size());
+		};
+		// A voxel next to the main diagonal: touches it in a corner at most.
+		const auto along_diagonal = [](const glm::uvec3& i) {
+			return std::max({ i.x, i.y, i.z }) - std::min({ i.x, i.y, i.z }) <= 1;
+		};
+
+		// the full diagonal: (k,k,k) for k = 1..9 (the start voxel is left out), plus up to 51 voxels grazed in a corner
 		auto result = tracer.trace(glm::vec3(0.f), glm::vec3(1.f));
-		std::set<size_t> unique_result(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
-		EXPECT_EQ(result.size(), 42);
+		expect_unique(result);
+		for (unsigned int k = 1; k <= 9; k++)
+			EXPECT_TRUE(contains(result, k, k, k)) << "diagonal voxel " << k;
+		for (const glm::uvec3& i : indices_of(result))
+			EXPECT_TRUE(along_diagonal(i)) << i.x << " " << i.y << " " << i.z;
+		EXPECT_GE(result.size(), 9);
+		EXPECT_LE(result.size(), 60);
 
 		result = tracer.trace(glm::vec3(0.f), glm::vec3(0.f));
-		unique_result = std::set<size_t>(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
 		EXPECT_EQ(result.size(), 0);
 
-		result = tracer.trace(glm::vec3(0.f), glm::vec3(0.15f));
-		unique_result = std::set<size_t>(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
-		EXPECT_EQ(result.size(), 4);
+		// two short pieces of the diagonal: voxel (1,1,1), plus up to three voxels grazed in the corner (0.1, 0.1, 0.1)
+		for (const auto& [p1, p2] : { std::pair(glm::vec3(0.f), glm::vec3(0.15f)), std::pair(glm::vec3(0.05f), glm::vec3(0.195f)) }) {
+			result = tracer.trace(p1, p2);
+			expect_unique(result);
+			EXPECT_TRUE(contains(result, 1, 1, 1));
+			for (const glm::uvec3& i : indices_of(result)) {
+				EXPECT_TRUE(along_diagonal(i)) << i.x << " " << i.y << " " << i.z;
+				EXPECT_LE(std::max({ i.x, i.y, i.z }), 1u);
+			}
+			EXPECT_GE(result.size(), 1);
+			EXPECT_LE(result.size(), 4);
+		}
 
-		result = tracer.trace(glm::vec3(0.05f, 0.05f, 0.05f), glm::vec3(0.195f, 0.195f, 0.195f));
-		unique_result = std::set<size_t>(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
-		EXPECT_EQ(result.size(), 4);
-
+		// along a grid edge, well inside one voxel in y: nothing to graze, exactly voxel (0,1,0)
 		result = tracer.trace(glm::vec3(0.f, 0.05f, 0.f), glm::vec3(0.f, 0.18f, 0.f));
-		unique_result = std::set<size_t>(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
-		EXPECT_EQ(result.size(), 1);
+		expect_unique(result);
+		ASSERT_EQ(result.size(), 1);
+		EXPECT_TRUE(contains(result, 0, 1, 0));
 
-		result = tracer.trace(glm::vec3(0.f, 0.5f, 0.5f), glm::vec3(1.f, 0.5f, 0.5f));
-		unique_result = std::set<size_t>(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
-		EXPECT_EQ(result.size(), 9);
-
-		result = tracer.trace(glm::vec3(0.f, 0.5f, 0.5f), glm::vec3(0.5f, 0.5f, 0.5f));
-		unique_result = std::set<size_t>(result.begin(), result.end());
-		EXPECT_EQ(result.size(), unique_result.size());
-		EXPECT_EQ(result.size(), 5);
+		// parallel to x, exactly on the edge shared by the four voxel columns y, z in {4, 5}: every x layer after the
+		// start voxel's is crossed in at least one of the four, and no voxel outside these columns is hit
+		for (const unsigned int last_layer : { 9u, 4u }) {
+			result = tracer.trace(glm::vec3(0.f, 0.5f, 0.5f), glm::vec3(last_layer == 9u ? 1.f : 0.5f, 0.5f, 0.5f));
+			expect_unique(result);
+			std::set<unsigned int> layers;
+			for (const glm::uvec3& i : indices_of(result)) {
+				EXPECT_TRUE((i.y == 4 || i.y == 5) && (i.z == 4 || i.z == 5)) << i.x << " " << i.y << " " << i.z;
+				// the shorter line ends on the face between layer 4 and 5, which it may graze
+				EXPECT_LE(i.x, last_layer == 9u ? 9u : 5u);
+				layers.insert(i.x);
+			}
+			for (unsigned int x = 1; x <= last_layer; x++)
+				EXPECT_TRUE(layers.count(x)) << "x layer " << x;
+		}
 	}
 
 	TEST(LineTracing, PathFractions) {

@@ -86,12 +86,10 @@ else()
 endif()
 
 
-set_target_properties(radfiled3d
-    PROPERTIES
-    ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/lib"
-    LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/lib"
-    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin"
-)
+# The archive stays inside the CMake build directory (the default). It used to be written to
+# lib/ in the source tree, which every build directory shared: two configurations (say a
+# sanitizer build next to a release build) overwrote each other's libradfiled3d.a, and whichever
+# was archived last got linked into both.
 
 if(RS_Build_PyBindings)
   # The extension is the private `radfiled3d._core`; everything public is re-exported
